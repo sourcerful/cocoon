@@ -26,6 +26,17 @@ target_compile_options(cocoon_core PUBLIC -Wall -Wextra -Wpedantic)
 add_executable(cocoon src/main.cpp)
 target_link_libraries(cocoon PRIVATE cocoon_core)
 
+# API docs: cmake --build build --target docs, then open build/html/index.html
+find_package(Doxygen)
+if(DOXYGEN_FOUND)
+  set(DOXYGEN_PROJECT_BRIEF "Lightweight Linux container runtime")
+  set(DOXYGEN_USE_MDFILE_AS_MAINPAGE README.md)
+  set(DOXYGEN_JAVADOC_AUTOBRIEF YES)
+  set(DOXYGEN_WARN_IF_UNDOCUMENTED YES)
+  set(DOXYGEN_EXCLUDE_SYMBOLS "detail")
+  doxygen_add_docs(docs README.md include src COMMENT "Generating API docs")
+endif()
+
 if(COCOON_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)

@@ -1,5 +1,6 @@
 Checks: >
   -*,
+  clang-diagnostic-documentation,
   bugprone-*,
   modernize-*,
   readability-*,
@@ -8,6 +9,8 @@ Checks: >
   -readability-magic-numbers,
   -readability-trailing-comma,
   -modernize-use-string-view
+
+ExtraArgs: ['-Wdocumentation']
 
 WarningsAsErrors: ''
 

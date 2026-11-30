@@ -1,3 +1,6 @@
+/// @file
+/// Command line parsing, built on CLI11.
+
 #include "cocoon/cli.hpp"
 
 #include <CLI/CLI.hpp>
@@ -12,6 +15,8 @@
 namespace cocoon {
 namespace {
 
+/// CLI11 validator: rejects "0", "00" and so on. Runs on the raw text, before conversion.
+/// @return An error message, or "" if the value is fine.
 std::string CheckNonZero(const std::string& value) {
   if (value.find_first_not_of('0') == std::string::npos) {
     return "must be > 0";
@@ -19,6 +24,8 @@ std::string CheckNonZero(const std::string& value) {
   return "";
 }
 
+/// CLI11 validator: requires KEY=VALUE with a non-empty key.
+/// @return An error message, or "" if the value is fine.
 std::string CheckEnv(const std::string& entry) {
   auto eq = entry.find('=');
   if (eq == std::string::npos || eq == 0) {
@@ -27,6 +34,7 @@ std::string CheckEnv(const std::string& entry) {
   return "";
 }
 
+/// Removes duplicate keys from KEY=VALUE entries. The last value wins.
 std::vector<std::string> DedupeEnv(const std::vector<std::string>& entries) {
   std::vector<std::string> env;
   for (const auto& entry : entries) {
