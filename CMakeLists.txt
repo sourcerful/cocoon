@@ -7,6 +7,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(COCOON_BUILD_TESTS "Build unit tests" ON)
+
 include(FetchContent)
 FetchContent_Declare(
   cxxopts
@@ -15,9 +17,16 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(cxxopts)
 
+# Everything except main.cpp, shared by the binary and the tests.
+add_library(cocoon_core INTERFACE)
+target_include_directories(cocoon_core INTERFACE ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(cocoon_core INTERFACE cxxopts::cxxopts)
+target_compile_options(cocoon_core INTERFACE -Wall -Wextra -Wpedantic)
+
 add_executable(cocoon src/main.cpp)
+target_link_libraries(cocoon PRIVATE cocoon_core)
 
-target_include_directories(cocoon PRIVATE ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(cocoon PRIVATE cxxopts::cxxopts)
-
-target_compile_options(cocoon PRIVATE -Wall -Wextra -Wpedantic)
+if(COCOON_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()

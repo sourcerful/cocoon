@@ -2,7 +2,10 @@ Checks: >
   -*,
   bugprone-*,
   modernize-*,
-  readability-*
+  readability-*,
+  -readability-identifier-length,
+  -modernize-use-trailing-return-type,
+  -readability-magic-numbers
 
 WarningsAsErrors: ''
 
