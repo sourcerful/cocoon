@@ -12,6 +12,15 @@ Checks: >
 
 ExtraArgs: ['-Wdocumentation']
 
+CheckOptions:
+  # class members are m_name, not Google's name_
+  - key: readability-identifier-naming.PrivateMemberPrefix
+    value: m_
+  - key: readability-identifier-naming.ProtectedMemberPrefix
+    value: m_
+  - key: readability-identifier-naming.ClassConstantPrefix
+    value: k
+
 WarningsAsErrors: ''
 
 HeaderFilterRegex: 'include/cocoon/.*'

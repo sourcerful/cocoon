@@ -21,15 +21,15 @@ struct CpuLimit {
 
 /// What to run and how to limit it. Limits left as nullopt are not applied.
 struct ContainerConfig {
-  std::filesystem::path rootfs;      ///< becomes / inside the container
-  std::vector<std::string> command;  ///< argv for execve
+  std::filesystem::path rootfs;
+  std::vector<std::string> command;  /// arguments for execve
 
   std::optional<std::uint64_t> memory_max_bytes;
   std::optional<CpuLimit> cpu_max;
   std::optional<std::uint64_t> pids_max;
 
   std::string hostname = "cocoon";
-  std::vector<std::string> env;  ///< KEY=VALUE, the format execve expects
+  std::vector<std::string> env;  /// KEY=VALUE, the format execve expects
 
   bool verbose = false;
   bool dry_run = false;

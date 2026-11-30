@@ -19,7 +19,7 @@ namespace cocoon {
 template <typename F>
 class ScopeGuard {
  public:
-  explicit ScopeGuard(F cleanup) : cleanup_(std::move(cleanup)) {}
+  explicit ScopeGuard(F cleanup) : m_cleanup(std::move(cleanup)) {}
 
   ScopeGuard(const ScopeGuard&) = delete;
   ScopeGuard& operator=(const ScopeGuard&) = delete;
@@ -27,17 +27,17 @@ class ScopeGuard {
   ScopeGuard& operator=(ScopeGuard&&) = delete;
 
   ~ScopeGuard() {
-    if (active_) {
-      cleanup_();
+    if (m_active) {
+      m_cleanup();
     }
   }
 
   /// Skips the cleanup. Call it once the work it protects has succeeded.
-  void disarm() noexcept { active_ = false; }
+  void disarm() noexcept { m_active = false; }
 
  private:
-  F cleanup_;
-  bool active_ = true;
+  F m_cleanup;
+  bool m_active = true;
 };
 
 }  // namespace cocoon
