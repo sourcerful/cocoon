@@ -14,6 +14,8 @@ namespace cocoon {
 class UniqueFd {
  public:
   UniqueFd() noexcept = default;
+
+  /// Takes ownership of @p fd_num and closes it later.
   explicit UniqueFd(int fd_num) noexcept : fd_(fd_num) {}
 
   /// Takes the fd from @p other and leaves it empty (-1).
