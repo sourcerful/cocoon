@@ -1,36 +1,38 @@
-#include <fcntl.h>
-
-#include <cerrno>
 #include <cstdlib>
 #include <iostream>
+#include <system_error>
 
+#include "cocoon/cli.hpp"
+#include "cocoon/config.hpp"
 #include "cocoon/error.hpp"
-#include "cocoon/utils/fd.hpp"
 
 namespace {
-bool isOpen(int fd) { return fcntl(fd, F_GETFD) != -1 || errno != EBADF; }
+
+constexpr int kUsageExitCode = 2;
+
+void PrintConfig(const cocoon::ContainerConfig& cfg) {
+  std::cout << "rootfs: " << cfg.rootfs.string() << "\ncommand:";
+  for (const auto& arg : cfg.command) {
+    std::cout << ' ' << arg;
+  }
+  std::cout << '\n';
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char* argv[]) {
   try {
-    std::string file_path = "/tmp/test_file";
-    int fd = 0;
-    {
-      int raw_fd = open(file_path.c_str(), O_RDONLY);
-      if (raw_fd < 0) {
-        cocoon::throw_system_error("open " + file_path);
-      }
-      cocoon::UniqueFd ufile_descriptor(raw_fd);
-      fd = ufile_descriptor.get();
-
-      std::cout << "fd " << ufile_descriptor.get() << " open? : " << isOpen(ufile_descriptor.get());
+    auto cfg = cocoon::parse_args(argc, argv);
+    if (!cfg) {
+      return EXIT_SUCCESS;  // --help
     }
-    std::cout << "\n";
-    std::cout << "fd " << fd << " open? : " << isOpen(fd) << "\n";
-
+    PrintConfig(*cfg);
+    return EXIT_SUCCESS;
+  } catch (const cocoon::UsageError& e) {
+    std::cerr << "cocoon: " << e.what() << '\n';
+    return kUsageExitCode;
   } catch (const std::system_error& e) {
-    std::cerr << "Error (" << e.code().value() << "): " << e.what() << "\n";
+    std::cerr << "cocoon: " << e.what() << '\n';
     return EXIT_FAILURE;
   }
-  return EXIT_SUCCESS;
 }

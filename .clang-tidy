@@ -5,7 +5,9 @@ Checks: >
   readability-*,
   -readability-identifier-length,
   -modernize-use-trailing-return-type,
-  -readability-magic-numbers
+  -readability-magic-numbers,
+  -readability-trailing-comma,
+  -modernize-use-string-view
 
 WarningsAsErrors: ''
 

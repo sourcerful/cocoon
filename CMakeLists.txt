@@ -11,17 +11,17 @@ option(COCOON_BUILD_TESTS "Build unit tests" ON)
 
 include(FetchContent)
 FetchContent_Declare(
-  cxxopts
-  GIT_REPOSITORY https://github.com/jarro2783/cxxopts.git
-  GIT_TAG        v3.2.1
+  CLI11
+  GIT_REPOSITORY https://github.com/CLIUtils/CLI11.git
+  GIT_TAG        v2.6.2
 )
-FetchContent_MakeAvailable(cxxopts)
+FetchContent_MakeAvailable(CLI11)
 
 # Everything except main.cpp, shared by the binary and the tests.
-add_library(cocoon_core INTERFACE)
-target_include_directories(cocoon_core INTERFACE ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(cocoon_core INTERFACE cxxopts::cxxopts)
-target_compile_options(cocoon_core INTERFACE -Wall -Wextra -Wpedantic)
+add_library(cocoon_core STATIC src/cli.cpp)
+target_include_directories(cocoon_core PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(cocoon_core PRIVATE CLI11::CLI11)
+target_compile_options(cocoon_core PUBLIC -Wall -Wextra -Wpedantic)
 
 add_executable(cocoon src/main.cpp)
 target_link_libraries(cocoon PRIVATE cocoon_core)

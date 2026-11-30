@@ -4,8 +4,10 @@
 #include <gtest/gtest.h>
 
 #include <cerrno>
+#include <stdexcept>
 #include <string>
 #include <system_error>
+#include <type_traits>
 
 TEST(ThrowSystemError, UsesCurrentErrno) {
   errno = EACCES;
@@ -27,4 +29,10 @@ TEST(ThrowSystemError, ReportsFailedSyscall) {
   } catch (const std::system_error& e) {
     EXPECT_EQ(e.code().value(), ENOENT);
   }
+}
+
+TEST(UsageError, IsRuntimeErrorWithMessage) {
+  static_assert(std::is_base_of_v<std::runtime_error, cocoon::UsageError>);
+  cocoon::UsageError err("bad --pids-max");
+  EXPECT_STREQ(err.what(), "bad --pids-max");
 }
