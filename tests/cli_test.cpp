@@ -43,6 +43,12 @@ TEST(ParseArgs, KeepsCommandArguments) {
   EXPECT_EQ(cfg.command, (Strings{"/bin/ls", "-la", "--color", "/"}));
 }
 
+TEST(ParseArgs, OptionsAfterRootfsBelongToCommand) {
+  auto cfg = Parse({"cocoon", "run", "./alpine", "sh", "--verbose"}).value();
+  EXPECT_FALSE(cfg.verbose);
+  EXPECT_EQ(cfg.command, (Strings{"sh", "--verbose"}));
+}
+
 TEST(ParseArgs, HelpReturnsNullopt) {
   EXPECT_FALSE(Parse({"cocoon", "--help"}).has_value());
   EXPECT_FALSE(Parse({"cocoon", "run", "--help"}).has_value());
@@ -136,6 +142,11 @@ TEST(ParseArgs, EnvLastValueWins) {
 TEST(ParseArgs, EnvValueMayContainEquals) {
   auto cfg = Parse({"cocoon", "run", "--env", "OPTS=a=b", "./alpine", "/bin/sh"}).value();
   EXPECT_EQ(cfg.env, Strings{"OPTS=a=b"});
+}
+
+TEST(ParseArgs, EnvValueMayContainCommas) {
+  auto cfg = Parse({"cocoon", "run", "--env", "A=1,2", "./alpine", "/bin/sh"}).value();
+  EXPECT_EQ(cfg.env, Strings{"A=1,2"});
 }
 
 TEST(ParseArgs, EnvRejectsBadValues) {
