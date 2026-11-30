@@ -1,5 +1,5 @@
 /// @file
-/// Entry point: parse the command line, then run the container.
+/// Entry point.
 
 #include <cstdlib>
 #include <iostream>
@@ -11,10 +11,9 @@
 
 namespace {
 
-constexpr int kUsageExitCode = 2;  ///< Exit code for bad command line input.
+constexpr int kUsageExitCode = 2;
 
-/// Prints the parsed config.
-/// @todo Remove once the runtime exists.
+// TODO: remove once the runtime exists
 void PrintConfig(const cocoon::ContainerConfig& cfg) {
   std::cout << "rootfs: " << cfg.rootfs.string() << "\ncommand:";
   for (const auto& arg : cfg.command) {
@@ -25,7 +24,7 @@ void PrintConfig(const cocoon::ContainerConfig& cfg) {
 
 }  // namespace
 
-/// @return 0 on success, 1 if a syscall failed, 2 on bad command line input.
+/// Exits with 0 on success, 1 if a syscall failed, 2 on bad usage.
 int main(int argc, char* argv[]) {
   try {
     auto cfg = cocoon::parse_args(argc, argv);

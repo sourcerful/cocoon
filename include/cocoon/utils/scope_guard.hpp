@@ -1,5 +1,5 @@
 /// @file
-/// Run cleanup code when a scope exits.
+/// Cleanup that runs when a scope exits.
 
 #ifndef COCOON_UTILS_SCOPE_GUARD_HPP
 #define COCOON_UTILS_SCOPE_GUARD_HPP
@@ -8,38 +8,31 @@
 
 namespace cocoon {
 
-/// Runs a cleanup callback when the guard goes out of scope, unless disarm() was called.
-///
-/// Typical use is undoing a half-finished setup if anything after it throws:
+/// Runs a callback when it goes out of scope, unless disarm() was called first.
+/// Handy for undoing half-finished setup when something throws:
 /// @code
 /// ScopeGuard guard([&] { kill(child, SIGKILL); });
-/// setup_cgroup(child);  // throws -> guard runs the cleanup
-/// guard.disarm();       // success -> cleanup is skipped
+/// setup_cgroup(child);  // throws -> the child is killed
+/// guard.disarm();       // all good, keep the child
 /// @endcode
-///
-/// The callback must not throw, since it runs from a destructor.
-///
-/// @tparam F  Any callable with no arguments, usually a lambda.
+/// The callback runs from a destructor, so it must not throw.
 template <typename F>
 class ScopeGuard {
  public:
-  /// Stores @p cleanup to run later.
   explicit ScopeGuard(F cleanup) : cleanup_(std::move(cleanup)) {}
 
-  // Tied to the scope it was created in: no copies, no moves.
-  ScopeGuard(const ScopeGuard&) = delete;             ///< Not copyable.
-  ScopeGuard& operator=(const ScopeGuard&) = delete;  ///< Not copyable.
-  ScopeGuard(ScopeGuard&&) = delete;                  ///< Not movable.
-  ScopeGuard& operator=(ScopeGuard&&) = delete;       ///< Not movable.
+  ScopeGuard(const ScopeGuard&) = delete;
+  ScopeGuard& operator=(const ScopeGuard&) = delete;
+  ScopeGuard(ScopeGuard&&) = delete;
+  ScopeGuard& operator=(ScopeGuard&&) = delete;
 
-  /// Runs the cleanup, unless disarmed.
   ~ScopeGuard() {
     if (active_) {
       cleanup_();
     }
   }
 
-  /// Cancels the cleanup. Call it once the work it protects has succeeded.
+  /// Skips the cleanup. Call it once the work it protects has succeeded.
   void disarm() noexcept { active_ = false; }
 
  private:
