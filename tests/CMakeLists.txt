@@ -12,6 +12,8 @@ add_executable(cocoon_tests
   scope_guard_test.cpp
   config_test.cpp
   cli_test.cpp
+  child_stack_test.cpp
+  container_test.cpp
 )
 target_link_libraries(cocoon_tests PRIVATE cocoon_core GTest::gtest_main)
 
