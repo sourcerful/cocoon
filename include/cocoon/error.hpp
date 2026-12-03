@@ -21,7 +21,7 @@ namespace cocoon {
   throw std::system_error(err_code, std::system_category(), std::string(what));
 }
 
-/// Bad command line input. main() exits with code 2 on it.
+/// Bad command line input. main() exits with code 125 on it.
 class UsageError : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;  ///< same constructors as std::runtime_error
