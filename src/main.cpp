@@ -3,41 +3,37 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <stdexcept>
 #include <system_error>
 
 #include "cocoon/cli.hpp"
-#include "cocoon/config.hpp"
+#include "cocoon/container.hpp"
 #include "cocoon/error.hpp"
 
 namespace {
 
-constexpr int kUsageExitCode = 2;
-
-// TODO: remove once the runtime exists
-void PrintConfig(const cocoon::ContainerConfig& cfg) {
-  std::cout << "rootfs: " << cfg.rootfs.string() << "\ncommand:";
-  for (const auto& arg : cfg.command) {
-    std::cout << ' ' << arg;
-  }
-  std::cout << '\n';
-}
+/// cocoon itself failed, so the command never ran. Docker uses the same code.
+constexpr int kRuntimeFailed = 125;
 
 }  // namespace
 
-/// Exits with 0 on success, 1 if a syscall failed, 2 on bad usage.
+/// Exits with the command's exit code (128 + N if signal N killed it), or 125 if cocoon itself
+/// failed: bad usage, a failed syscall, or setup in the child.
 int main(int argc, char* argv[]) {
   try {
     auto cfg = cocoon::parse_args(argc, argv);
     if (!cfg) {
       return EXIT_SUCCESS;  // --help
     }
-    PrintConfig(*cfg);
-    return EXIT_SUCCESS;
+    return cocoon::run_container(cfg.value());
   } catch (const cocoon::UsageError& e) {
     std::cerr << "cocoon: " << e.what() << '\n';
-    return kUsageExitCode;
   } catch (const std::system_error& e) {
     std::cerr << "cocoon: " << e.what() << '\n';
-    return EXIT_FAILURE;
+  } catch (const std::logic_error& e) {
+    std::cerr << "cocoon: bug: " << e.what() << '\n';
+  } catch (const std::exception& e) {  // last: anything else, e.g. bad_alloc
+    std::cerr << "cocoon: " << e.what() << '\n';
   }
+  return kRuntimeFailed;
 }

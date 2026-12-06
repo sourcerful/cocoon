@@ -127,6 +127,17 @@ TEST(ParseArgs, Hostname) {
   EXPECT_EQ(cfg.hostname, "box");
 }
 
+// sethostname() takes at most 64 bytes, so a longer name fails here, not inside the child
+TEST(ParseArgs, HostnameAtMost64Characters) {
+  std::string longest(64, 'a');
+  auto cfg = Parse({"cocoon", "run", "--hostname", longest.c_str(), "./alpine", "/bin/sh"});
+  EXPECT_EQ(cfg.value().hostname, longest);
+
+  std::string too_long(65, 'a');
+  EXPECT_THROW(Parse({"cocoon", "run", "--hostname", too_long.c_str(), "./alpine", "/bin/sh"}),
+               UsageError);
+}
+
 TEST(ParseArgs, EnvIsRepeatable) {
   auto cfg =
       Parse({"cocoon", "run", "--env", "A=1", "--env", "B=2", "./alpine", "/bin/sh"}).value();
