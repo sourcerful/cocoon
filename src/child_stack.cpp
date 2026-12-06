@@ -62,7 +62,7 @@ ChildStack::ChildStack(std::size_t size) {
 }
 
 void* ChildStack::top() const {
-  /// must cast to char* since can't do arithmetic operations on void*
+  // must cast to char* since can't do arithmetic operations on void*
   return static_cast<char*>(m_base) + m_mapped_len;
 }
 

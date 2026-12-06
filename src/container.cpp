@@ -10,7 +10,6 @@
 #include <unistd.h>
 
 #include <cerrno>
-#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -39,7 +38,7 @@ constexpr int kExecFailed = 127;
 /// The child's work, shared by both creation paths: set the hostname, then become the command.
 /// Never returns and never throws: nobody in the child would catch it. Errors go to stderr and
 /// end the child with kSetupFailed or kExecFailed.
-[[noreturn]] void ChildMain(const ContainerConfig& cfg) {
+[[noreturn]] void ChildMain(const ContainerConfig& cfg) noexcept {
   if (sethostname(cfg.hostname.data(), cfg.hostname.size()) < 0) {
     perror("sethostname");
     _exit(kSetupFailed);
@@ -58,7 +57,7 @@ constexpr int kExecFailed = 127;
 }
 
 /// clone() calls an int(void*), so this turns the void* back into the config.
-int CloneTrampoline(void* arg) { ChildMain(*static_cast<const ContainerConfig*>(arg)); }
+int CloneTrampoline(void* arg) noexcept { ChildMain(*static_cast<const ContainerConfig*>(arg)); }
 
 /// Starts the child with the raw clone3 syscall (glibc has no wrapper). It needs no stack:
 /// without CLONE_VM the child runs on its own copy of ours.

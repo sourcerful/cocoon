@@ -20,8 +20,11 @@ enum class ChildCreationMethod {
 ///
 /// The command is looked up in PATH and still sees the host's filesystem (no pivot_root yet).
 ///
-/// @return the command's exit code, 127 if it couldn't be started, or 128 + N if it was
-///         killed by signal N (the same convention as a shell)
+/// @return
+///   - the command's exit code
+///   - 125 if setup failed before the command started
+///   - 127 if it couldn't be started
+///   - 128 + N if it was killed by signal N (the same convention as a shell)
 /// @throws std::system_error if creating, syncing with or waiting for the child fails
 int run_container(const ContainerConfig& cfg,
                   ChildCreationMethod method = ChildCreationMethod::kAuto);

@@ -32,6 +32,8 @@ int main(int argc, char* argv[]) {
     std::cerr << "cocoon: " << e.what() << '\n';
   } catch (const std::logic_error& e) {
     std::cerr << "cocoon: bug: " << e.what() << '\n';
+  } catch (const std::exception& e) {  // last: anything else, e.g. bad_alloc
+    std::cerr << "cocoon: " << e.what() << '\n';
   }
   return kRuntimeFailed;
 }

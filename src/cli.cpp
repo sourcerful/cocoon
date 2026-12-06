@@ -32,6 +32,17 @@ std::string CheckEnv(const std::string& entry) {
   return "";
 }
 
+/// Longest hostname sethostname() accepts (HOST_NAME_MAX on Linux).
+constexpr std::size_t kMaxHostnameLength = 64;
+
+/// Rejects hostnames longer than sethostname() accepts, so it fails here, not in the child.
+std::string CheckHostname(const std::string& name) {
+  if (name.size() > kMaxHostnameLength) {
+    return "must be at most " + std::to_string(kMaxHostnameLength) + " characters";
+  }
+  return "";
+}
+
 /// Drops repeated keys, keeping the last value.
 std::vector<std::string> DedupeEnv(const std::vector<std::string>& entries) {
   std::vector<std::string> env;
@@ -65,7 +76,9 @@ std::optional<ContainerConfig> parse_args(int argc, const char* const* argv) {
       ->check(CLI::Validator(CheckNonZero, ""));
   run->add_option("--pids-max", cfg.pids_max, "Max number of processes")
       ->check(CLI::Validator(CheckNonZero, ""));
-  run->add_option("--hostname", cfg.hostname, "Container hostname")->capture_default_str();
+  run->add_option("--hostname", cfg.hostname, "Container hostname")
+      ->capture_default_str()
+      ->check(CLI::Validator(CheckHostname, "NAME"));
   run->add_option("--env", env, "KEY=VALUE, repeatable")
       ->allow_extra_args(false)  // one value per --env
       ->check(CLI::Validator(CheckEnv, "KEY=VALUE"));
