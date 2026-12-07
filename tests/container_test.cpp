@@ -163,6 +163,20 @@ TEST_P(RunContainer, HasOnlyTheDefaultEnvironment) {
             }));
 }
 
+TEST_P(RunContainer, UserEnvAddsAndOverrides) {
+  cocoon::ContainerConfig cfg;
+  cfg.command = {"env"};
+  cfg.hostname = "box";
+  cfg.env = {"FOO=bar", "HOME=/tmp"};
+  EXPECT_EQ(SortedLines(RunCapturingStdout(cfg)),
+            (std::vector<std::string>{
+                "FOO=bar",
+                "HOME=/tmp",
+                "HOSTNAME=box",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            }));
+}
+
 INSTANTIATE_TEST_SUITE_P(AllMethods, RunContainer,
                          testing::Values(ChildCreationMethod::kAuto, ChildCreationMethod::kClone3,
                                          ChildCreationMethod::kClone),

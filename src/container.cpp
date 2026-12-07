@@ -76,6 +76,15 @@ constexpr const char* kDefaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/
       _exit(kSetupFailed);
     }
   }
+  // then the user's --env entries, which win over the defaults. putenv keeps the pointer
+  // instead of copying, which is fine: cfg outlives everything until exec, and is never written.
+  for (const auto& entry : cfg.env) {
+    if (putenv(const_cast<char*>(entry.c_str())) != 0) {
+      const int err = errno;
+      fprintf(stderr, "cocoon: putenv %s: %s\n", entry.c_str(), strerror(err));
+      _exit(kSetupFailed);
+    }
+  }
 
   // execvp wants one pointer per argument(array of strings), ending with nullptr.
   //
