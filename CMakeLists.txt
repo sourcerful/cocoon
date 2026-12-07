@@ -18,7 +18,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(CLI11)
 
 # Everything except main.cpp, shared by the binary and the tests.
-add_library(cocoon_core STATIC src/cli.cpp src/child_stack.cpp src/container.cpp)
+add_library(cocoon_core STATIC src/cli.cpp src/child_stack.cpp src/container.cpp src/rootfs.cpp)
 target_include_directories(cocoon_core PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(cocoon_core PRIVATE CLI11::CLI11)
 target_compile_options(cocoon_core PUBLIC -Wall -Wextra -Wpedantic)

@@ -3,24 +3,34 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
+#include <filesystem>
+#include <sstream>
 #include <string>
+#include <vector>
 
 using cocoon::ChildCreationMethod;
 
 namespace {
 
 // Every test runs once per creation method, so both clone3 and the clone fallback are covered.
-// Namespaces need root, so the tests skip unless run with sudo.
+// Namespaces need root, and the container needs the Alpine rootfs, so the tests skip without
+// either.
 class RunContainer : public testing::TestWithParam<ChildCreationMethod> {
  protected:
   void SetUp() override {
     if (geteuid() != 0) {
       GTEST_SKIP() << "needs root: sudo ./build/tests/cocoon_tests";
     }
+    if (!std::filesystem::is_directory(COCOON_ROOTFS_DIR)) {
+      GTEST_SKIP() << "needs the rootfs: ./scripts/setup_rootfs.sh";
+    }
   }
 
-  static int Run(const cocoon::ContainerConfig& cfg) {
+  // every container runs in the Alpine rootfs
+  static int Run(cocoon::ContainerConfig cfg) {
+    cfg.rootfs = COCOON_ROOTFS_DIR;
     return cocoon::run_container(cfg, GetParam());
   }
 
@@ -29,7 +39,47 @@ class RunContainer : public testing::TestWithParam<ChildCreationMethod> {
     cfg.command = {"/bin/sh", "-c", script};
     return Run(cfg);
   }
+
+  // Runs the container with its stdout going into a pipe, and returns what it printed. The child
+  // inherits fd 1, so pointing fd 1 at the pipe is enough. Output must fit in the pipe buffer
+  // (64 KiB), since nobody reads it until the container exits.
+  static std::string RunCapturingStdout(const cocoon::ContainerConfig& cfg) {
+    std::array<int, 2> fds{};
+    if (pipe(fds.data()) < 0) {
+      ADD_FAILURE() << "pipe failed";
+      return "";
+    }
+    fflush(stdout);
+    const int saved_stdout = dup(STDOUT_FILENO);
+    dup2(fds[1], STDOUT_FILENO);
+    close(fds[1]);
+
+    EXPECT_EQ(Run(cfg), 0);
+
+    // restore stdout, closing our last copy of the write end, so read() sees EOF
+    dup2(saved_stdout, STDOUT_FILENO);
+    close(saved_stdout);
+
+    std::string out;
+    std::array<char, 4096> buf{};
+    ssize_t n = 0;
+    while ((n = read(fds[0], buf.data(), buf.size())) > 0) {
+      out.append(buf.data(), static_cast<size_t>(n));
+    }
+    close(fds[0]);
+    return out;
+  }
 };
+
+std::vector<std::string> SortedLines(const std::string& text) {
+  std::vector<std::string> lines;
+  std::istringstream in(text);
+  for (std::string line; std::getline(in, line);) {
+    lines.push_back(line);
+  }
+  std::sort(lines.begin(), lines.end());
+  return lines;
+}
 
 std::string HostHostname() {
   std::array<char, 256> name{};
@@ -78,6 +128,39 @@ TEST_P(RunContainer, LeavesHostHostnameAlone) {
   cfg.hostname = "box";
   Run(cfg);
   EXPECT_EQ(HostHostname(), before);
+}
+
+// The rootfs path exists on the host (SetUp checks it) but not inside Alpine.
+TEST_P(RunContainer, CannotSeeHostFilesystem) {
+  EXPECT_EQ(RunShell(std::string("[ ! -e ") + COCOON_ROOTFS_DIR + " ]"), 0);
+}
+
+// Without the final unmount, the host's root would still be reachable here.
+TEST_P(RunContainer, OldRootIsGone) { EXPECT_EQ(RunShell("[ ! -e /.old_root ]"), 0); }
+
+// With the host's /proc, PID 1 would be the host's init.
+TEST_P(RunContainer, ProcBelongsToContainer) {
+  EXPECT_EQ(RunShell("[ \"$(cat /proc/1/comm)\" = sh ]"), 0);
+}
+
+TEST_P(RunContainer, DevHasOnlyOurDevices) {
+  EXPECT_EQ(RunShell("[ \"$(ls /dev | tr '\\n' ' ')\" = "
+                     "'fd full null random stderr stdin stdout tty urandom zero ' ]"),
+            0);
+  EXPECT_EQ(RunShell("echo hi > /dev/null"), 0);
+}
+
+// `env` runs directly, not through sh, since sh adds variables of its own (PWD, ...).
+TEST_P(RunContainer, HasOnlyTheDefaultEnvironment) {
+  cocoon::ContainerConfig cfg;
+  cfg.command = {"env"};
+  cfg.hostname = "box";
+  EXPECT_EQ(SortedLines(RunCapturingStdout(cfg)),
+            (std::vector<std::string>{
+                "HOME=/root",
+                "HOSTNAME=box",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            }));
 }
 
 INSTANTIATE_TEST_SUITE_P(AllMethods, RunContainer,
