@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "cocoon/utils/scope_guard.hpp"
+
 using cocoon::ChildCreationMethod;
 
 namespace {
@@ -49,16 +51,24 @@ class RunContainer : public testing::TestWithParam<ChildCreationMethod> {
       ADD_FAILURE() << "pipe failed";
       return "";
     }
-    fflush(stdout);
-    const int saved_stdout = dup(STDOUT_FILENO);
-    dup2(fds[1], STDOUT_FILENO);
-    close(fds[1]);
+    cocoon::ScopeGuard close_read([&] { close(fds[0]); });
 
-    EXPECT_EQ(Run(cfg), 0);
-
-    // restore stdout, closing our last copy of the write end, so read() sees EOF
-    dup2(saved_stdout, STDOUT_FILENO);
-    close(saved_stdout);
+    int code = 0;
+    {
+      fflush(stdout);
+      const int saved_stdout = dup(STDOUT_FILENO);
+      dup2(fds[1], STDOUT_FILENO);
+      close(fds[1]);
+      // restore stdout even if Run throws, closing our last copy of the write end, so read()
+      // sees EOF
+      cocoon::ScopeGuard restore([&] {
+        dup2(saved_stdout, STDOUT_FILENO);
+        close(saved_stdout);
+      });
+      code = Run(cfg);
+    }
+    // only now: gtest prints failures to stdout, which went into the pipe until here
+    EXPECT_EQ(code, 0);
 
     std::string out;
     std::array<char, 4096> buf{};
@@ -66,7 +76,6 @@ class RunContainer : public testing::TestWithParam<ChildCreationMethod> {
     while ((n = read(fds[0], buf.data(), buf.size())) > 0) {
       out.append(buf.data(), static_cast<size_t>(n));
     }
-    close(fds[0]);
     return out;
   }
 };
