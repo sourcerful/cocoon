@@ -84,7 +84,9 @@ std::optional<ContainerConfig> parse_args(int argc, const char* const* argv) {
       ->check(CLI::Validator(CheckEnv, "KEY=VALUE"));
   run->add_flag("--verbose", cfg.verbose, "Print each step as it runs");
   run->add_flag("--dry-run", cfg.dry_run, "Print the setup steps without running them");
-  run->add_option("rootfs", cfg.rootfs, "Root filesystem directory")->required();
+  run->add_option("rootfs", cfg.rootfs, "Root filesystem directory")
+      ->required()
+      ->check(CLI::ExistingDirectory);
   run->add_option("command", cfg.command, "Command and its arguments")->required();
   // stop looking for options after the rootfs, so ls -la goes to the command
   run->positionals_at_end();

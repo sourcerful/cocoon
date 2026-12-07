@@ -9,16 +9,22 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <new>
 #include <stdexcept>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "cocoon/child_stack.hpp"
 #include "cocoon/error.hpp"
+#include "cocoon/rootfs.hpp"
 
 namespace cocoon {
 
@@ -27,15 +33,16 @@ namespace {
 /// New PID, mount, UTS (hostname), IPC and network namespaces for the child.
 constexpr std::uint64_t kNamespaceFlags =
     CLONE_NEWPID | CLONE_NEWNS | CLONE_NEWUTS | CLONE_NEWIPC | CLONE_NEWNET;
-
 constexpr std::size_t kChildStackSize = 1024 * 1024;
-
 /// Exit code when the child fails before exec, like Docker's "the runtime itself failed".
 constexpr int kSetupFailed = 125;
 /// Exit code when exec fails, like a shell's "command not found".
 constexpr int kExecFailed = 127;
+/// The container's PATH, Docker's default. The host's PATH may not fit the rootfs.
+constexpr const char* kDefaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
-/// The child's work, shared by both creation paths: set the hostname, then become the command.
+/// The child's work, shared by both creation paths: set the hostname, enter the rootfs, then
+/// become the command.
 /// Never returns and never throws: nobody in the child would catch it. Errors go to stderr and
 /// end the child with kSetupFailed or kExecFailed.
 [[noreturn]] void ChildMain(const ContainerConfig& cfg) noexcept {
@@ -44,12 +51,52 @@ constexpr int kExecFailed = 127;
     _exit(kSetupFailed);
   }
 
+  // ChildMain can't let an exception out, but it can catch one
+  try {
+    enter_rootfs(cfg.rootfs);
+  } catch (const std::exception& e) {
+    fprintf(stderr, "cocoon: %s\n", e.what());
+    _exit(kSetupFailed);
+  }
+
+  // start from an empty environment, so nothing leaks in from the host
+  if (clearenv() != 0) {
+    fprintf(stderr, "cocoon: clearenv failed\n");
+    _exit(kSetupFailed);
+  }
+  const std::array<std::pair<const char*, const char*>, 3> env{{
+      {"PATH", kDefaultPath},
+      {"HOME", "/root"},
+      {"HOSTNAME", cfg.hostname.c_str()},
+  }};
+  for (const auto& [name, value] : env) {
+    if (setenv(name, value, 1) < 0) {
+      const int err = errno;
+      fprintf(stderr, "cocoon: setenv %s: %s\n", name, strerror(err));
+      _exit(kSetupFailed);
+    }
+  }
+  // then the user's --env entries, which win over the defaults. putenv keeps the pointer
+  // instead of copying, which is fine: cfg outlives everything until exec, and is never written.
+  for (const auto& entry : cfg.env) {
+    if (putenv(const_cast<char*>(entry.c_str())) != 0) {
+      const int err = errno;
+      fprintf(stderr, "cocoon: putenv %s: %s\n", entry.c_str(), strerror(err));
+      _exit(kSetupFailed);
+    }
+  }
+
   // execvp wants one pointer per argument(array of strings), ending with nullptr.
   std::vector<char*> argv;
-  for (const auto& arg : cfg.command) {
-    argv.emplace_back(const_cast<char*>(arg.c_str()));
+  try {
+    for (const auto& arg : cfg.command) {
+      argv.emplace_back(const_cast<char*>(arg.c_str()));
+    }
+    argv.emplace_back(nullptr);
+  } catch (const std::bad_alloc& e) {
+    fprintf(stderr, "cocoon: %s\n", e.what());
+    _exit(kSetupFailed);
   }
-  argv.emplace_back(nullptr);
 
   execvp(argv[0], argv.data());
   perror("execvp");  // only reached if exec failed

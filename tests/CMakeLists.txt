@@ -16,6 +16,8 @@ add_executable(cocoon_tests
   container_test.cpp
 )
 target_link_libraries(cocoon_tests PRIVATE cocoon_core GTest::gtest_main)
+# Alpine rootfs from scripts/setup_rootfs.sh, used by the container tests
+target_compile_definitions(cocoon_tests PRIVATE COCOON_ROOTFS_DIR="${PROJECT_SOURCE_DIR}/rootfs")
 
 include(GoogleTest)
 gtest_discover_tests(cocoon_tests)

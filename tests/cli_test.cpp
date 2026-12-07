@@ -25,13 +25,18 @@ constexpr std::uint64_t kGiB = 1024 * kMiB;
 }  // namespace
 
 TEST(ParseArgs, RootfsAndCommand) {
-  auto cfg = Parse({"cocoon", "run", "./alpine", "/bin/sh"}).value();
-  EXPECT_EQ(cfg.rootfs.string(), "./alpine");
+  auto cfg = Parse({"cocoon", "run", "/", "/bin/sh"}).value();
+  EXPECT_EQ(cfg.rootfs.string(), "/");
   EXPECT_EQ(cfg.command, Strings{"/bin/sh"});
 }
 
+// "/" exists on every host; the rootfs has to be an existing directory.
+TEST(ParseArgs, RootfsMustBeAnExistingDirectory) {
+  EXPECT_THROW(Parse({"cocoon", "run", "/does/not/exist", "/bin/sh"}), UsageError);
+}
+
 TEST(ParseArgs, NoOptionsMeansNoLimits) {
-  auto cfg = Parse({"cocoon", "run", "./alpine", "/bin/sh"}).value();
+  auto cfg = Parse({"cocoon", "run", "/", "/bin/sh"}).value();
   EXPECT_FALSE(cfg.memory_max_bytes.has_value());
   EXPECT_FALSE(cfg.cpu_max.has_value());
   EXPECT_FALSE(cfg.pids_max.has_value());
@@ -39,12 +44,12 @@ TEST(ParseArgs, NoOptionsMeansNoLimits) {
 }
 
 TEST(ParseArgs, KeepsCommandArguments) {
-  auto cfg = Parse({"cocoon", "run", "./alpine", "/bin/ls", "-la", "--color", "/"}).value();
+  auto cfg = Parse({"cocoon", "run", "/", "/bin/ls", "-la", "--color", "/"}).value();
   EXPECT_EQ(cfg.command, (Strings{"/bin/ls", "-la", "--color", "/"}));
 }
 
 TEST(ParseArgs, OptionsAfterRootfsBelongToCommand) {
-  auto cfg = Parse({"cocoon", "run", "./alpine", "sh", "--verbose"}).value();
+  auto cfg = Parse({"cocoon", "run", "/", "sh", "--verbose"}).value();
   EXPECT_FALSE(cfg.verbose);
   EXPECT_EQ(cfg.command, (Strings{"sh", "--verbose"}));
 }
@@ -56,23 +61,21 @@ TEST(ParseArgs, HelpReturnsNullopt) {
 
 TEST(ParseArgs, RequiresRunSubcommand) {
   EXPECT_THROW(Parse({"cocoon"}), UsageError);
-  EXPECT_THROW(Parse({"cocoon", "./alpine", "/bin/sh"}), UsageError);
+  EXPECT_THROW(Parse({"cocoon", "/", "/bin/sh"}), UsageError);
 }
 
 TEST(ParseArgs, RequiresRootfsAndCommand) {
   EXPECT_THROW(Parse({"cocoon", "run"}), UsageError);
-  EXPECT_THROW(Parse({"cocoon", "run", "./alpine"}), UsageError);
+  EXPECT_THROW(Parse({"cocoon", "run", "/"}), UsageError);
 }
 
 TEST(ParseArgs, UnknownOptionIsUsageError) {
-  EXPECT_THROW(Parse({"cocoon", "run", "--bogus", "./alpine", "/bin/sh"}), UsageError);
+  EXPECT_THROW(Parse({"cocoon", "run", "--bogus", "/", "/bin/sh"}), UsageError);
 }
 
 TEST(ParseArgs, MemoryMaxUnits) {
   auto mem = [](const char* value) {
-    return Parse({"cocoon", "run", "--memory-max", value, "./alpine", "/bin/sh"})
-        .value()
-        .memory_max_bytes;
+    return Parse({"cocoon", "run", "--memory-max", value, "/", "/bin/sh"}).value().memory_max_bytes;
   };
   EXPECT_EQ(mem("4096"), 4096U);
   EXPECT_EQ(mem("64K"), 64 * kKiB);
@@ -85,20 +88,19 @@ TEST(ParseArgs, MemoryMaxUnits) {
 TEST(ParseArgs, MemoryMaxRejectsBadValues) {
   for (const char* bad :
        {"--memory-max=abc", "--memory-max=10X", "--memory-max=-5", "--memory-max="}) {
-    EXPECT_THROW(Parse({"cocoon", "run", bad, "./alpine", "/bin/sh"}), UsageError) << bad;
+    EXPECT_THROW(Parse({"cocoon", "run", bad, "/", "/bin/sh"}), UsageError) << bad;
   }
 }
 
 TEST(ParseArgs, MemoryMaxRejectsOverflow) {
-  EXPECT_THROW(Parse({"cocoon", "run", "--memory-max=99999999999999999999", "./alpine", "/bin/sh"}),
+  EXPECT_THROW(Parse({"cocoon", "run", "--memory-max=99999999999999999999", "/", "/bin/sh"}),
                UsageError);
   // fits in uint64_t, overflows after * 1024^3
-  EXPECT_THROW(Parse({"cocoon", "run", "--memory-max=17179869184G", "./alpine", "/bin/sh"}),
-               UsageError);
+  EXPECT_THROW(Parse({"cocoon", "run", "--memory-max=17179869184G", "/", "/bin/sh"}), UsageError);
 }
 
 TEST(ParseArgs, CpuMax) {
-  auto cfg = Parse({"cocoon", "run", "--cpu-max", "50000,100000", "./alpine", "/bin/sh"}).value();
+  auto cfg = Parse({"cocoon", "run", "--cpu-max", "50000,100000", "/", "/bin/sh"}).value();
   ASSERT_TRUE(cfg.cpu_max.has_value());
   EXPECT_EQ(cfg.cpu_max->quota_us, 50000U);
   EXPECT_EQ(cfg.cpu_max->period_us, 100000U);
@@ -107,67 +109,65 @@ TEST(ParseArgs, CpuMax) {
 TEST(ParseArgs, CpuMaxRejectsBadValues) {
   for (const char* bad : {"--cpu-max=50000", "--cpu-max=a,b", "--cpu-max=50000,0",
                           "--cpu-max=0,100000", "--cpu-max=1,2,3"}) {
-    EXPECT_THROW(Parse({"cocoon", "run", bad, "./alpine", "/bin/sh"}), UsageError) << bad;
+    EXPECT_THROW(Parse({"cocoon", "run", bad, "/", "/bin/sh"}), UsageError) << bad;
   }
 }
 
 TEST(ParseArgs, PidsMax) {
-  auto cfg = Parse({"cocoon", "run", "--pids-max", "20", "./alpine", "/bin/sh"}).value();
+  auto cfg = Parse({"cocoon", "run", "--pids-max", "20", "/", "/bin/sh"}).value();
   EXPECT_EQ(cfg.pids_max, 20U);
 }
 
 TEST(ParseArgs, PidsMaxRejectsBadValues) {
   for (const char* bad : {"--pids-max=0", "--pids-max=abc", "--pids-max=-1", "--pids-max=5x"}) {
-    EXPECT_THROW(Parse({"cocoon", "run", bad, "./alpine", "/bin/sh"}), UsageError) << bad;
+    EXPECT_THROW(Parse({"cocoon", "run", bad, "/", "/bin/sh"}), UsageError) << bad;
   }
 }
 
 TEST(ParseArgs, Hostname) {
-  auto cfg = Parse({"cocoon", "run", "--hostname", "box", "./alpine", "/bin/sh"}).value();
+  auto cfg = Parse({"cocoon", "run", "--hostname", "box", "/", "/bin/sh"}).value();
   EXPECT_EQ(cfg.hostname, "box");
 }
 
 // sethostname() takes at most 64 bytes, so a longer name fails here, not inside the child
 TEST(ParseArgs, HostnameAtMost64Characters) {
   std::string longest(64, 'a');
-  auto cfg = Parse({"cocoon", "run", "--hostname", longest.c_str(), "./alpine", "/bin/sh"});
+  auto cfg = Parse({"cocoon", "run", "--hostname", longest.c_str(), "/", "/bin/sh"});
   EXPECT_EQ(cfg.value().hostname, longest);
 
   std::string too_long(65, 'a');
-  EXPECT_THROW(Parse({"cocoon", "run", "--hostname", too_long.c_str(), "./alpine", "/bin/sh"}),
+  EXPECT_THROW(Parse({"cocoon", "run", "--hostname", too_long.c_str(), "/", "/bin/sh"}),
                UsageError);
 }
 
 TEST(ParseArgs, EnvIsRepeatable) {
-  auto cfg =
-      Parse({"cocoon", "run", "--env", "A=1", "--env", "B=2", "./alpine", "/bin/sh"}).value();
+  auto cfg = Parse({"cocoon", "run", "--env", "A=1", "--env", "B=2", "/", "/bin/sh"}).value();
   EXPECT_EQ(cfg.env, (Strings{"A=1", "B=2"}));
 }
 
 TEST(ParseArgs, EnvLastValueWins) {
-  auto cfg =
-      Parse({"cocoon", "run", "--env", "A=1", "--env", "A=2", "./alpine", "/bin/sh"}).value();
+  auto cfg = Parse({"cocoon", "run", "--env", "A=1", "--env", "A=2", "/", "/bin/sh"}).value();
   EXPECT_EQ(cfg.env, Strings{"A=2"});
 }
 
 TEST(ParseArgs, EnvValueMayContainEquals) {
-  auto cfg = Parse({"cocoon", "run", "--env", "OPTS=a=b", "./alpine", "/bin/sh"}).value();
+  auto cfg = Parse({"cocoon", "run", "--env", "OPTS=a=b", "/", "/bin/sh"}).value();
   EXPECT_EQ(cfg.env, Strings{"OPTS=a=b"});
 }
 
 TEST(ParseArgs, EnvValueMayContainCommas) {
-  auto cfg = Parse({"cocoon", "run", "--env", "A=1,2", "./alpine", "/bin/sh"}).value();
+  auto cfg = Parse({"cocoon", "run", "--env", "A=1,2", "/", "/bin/sh"}).value();
   EXPECT_EQ(cfg.env, Strings{"A=1,2"});
 }
 
 TEST(ParseArgs, EnvRejectsBadValues) {
   for (const char* bad : {"--env=NOEQUALS", "--env==value"}) {
-    EXPECT_THROW(Parse({"cocoon", "run", bad, "./alpine", "/bin/sh"}), UsageError) << bad;
+    EXPECT_THROW(Parse({"cocoon", "run", bad, "/", "/bin/sh"}), UsageError) << bad;
   }
 }
 
 TEST(ParseArgs, Flags) {
-  auto cfg = Parse({"cocoon", "run", "--verbose", "--dry-run", "./alpine", "/bin/sh"}).value();
+  auto cfg = Parse({"cocoon", "run", "--verbose", "--dry-run", "/", "/bin/sh"}).value();
   EXPECT_TRUE(cfg.verbose);
   EXPECT_TRUE(cfg.dry_run);
 }
