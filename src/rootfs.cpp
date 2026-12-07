@@ -19,9 +19,6 @@ namespace cocoon {
 
 namespace {
 
-/// Where the host's root sits between pivot_root and the final unmount.
-constexpr const char* kOldRoot = "/.old_root";
-
 /// mount(), throwing with the target in the message.
 void Mount(const char* source, const std::string& target, const char* type, unsigned long flags,
            const char* data = nullptr) {
@@ -37,15 +34,22 @@ void MakeDir(const std::string& path, mode_t mode) {
   }
 }
 
-/// Swaps the namespace's root mount for @p root and moves into it. The host's root ends up at
-/// kOldRoot, still mounted.
+/// Swaps the namespace's root mount for @p root, moves into it and detaches the host's root,
+/// so no path leads back to it.
+///
+/// pivot_root(".", ".") stacks the old root on top of the new one, at "/", so nothing has to be
+/// created in the rootfs: containers can share it, and it can be read-only.
 void PivotInto(const std::string& root) {
-  std::string old_root = root + kOldRoot;
-
-  // put_old has to be a directory inside the new root
-  MakeDir(old_root, 0700);
-  if (syscall(SYS_pivot_root, root.c_str(), old_root.c_str()) < 0) {
+  if (chdir(root.c_str()) < 0) {
+    cocoon::throw_system_error("chdir " + root);
+  }
+  if (syscall(SYS_pivot_root, ".", ".") < 0) {
     cocoon::throw_system_error("pivot_root " + root);
+  }
+  // "." is now the old root on top of the new one. MNT_DETACH unhooks it now, even though the
+  // host is still using those mounts. Until this runs, "/" leads to the host, so it goes first.
+  if (umount2(".", MNT_DETACH) < 0) {
+    cocoon::throw_system_error("umount old root");
   }
   if (chdir("/") < 0) {
     cocoon::throw_system_error("chdir /");
@@ -97,17 +101,6 @@ void MakeDev() {
   }
 }
 
-/// Unhooks the host's root from this namespace, so no path leads back to it.
-void DetachOldRoot() {
-  // MNT_DETACH: unhook it now, even though the host is still using those mounts
-  if (umount2(kOldRoot, MNT_DETACH) < 0) {
-    cocoon::throw_system_error(std::string("umount ") + kOldRoot);
-  }
-  if (rmdir(kOldRoot) < 0) {
-    cocoon::throw_system_error(std::string("rmdir ") + kOldRoot);
-  }
-}
-
 }  // namespace
 
 void enter_rootfs(const std::filesystem::path& rootfs) {
@@ -131,8 +124,6 @@ void enter_rootfs(const std::filesystem::path& rootfs) {
   // a private, in-memory /tmp that disappears with the container
   MakeDir("/tmp", 01777);
   Mount("tmpfs", "/tmp", "tmpfs", MS_NOSUID | MS_NODEV, "mode=1777");
-
-  DetachOldRoot();
 }
 
 }  // namespace cocoon

@@ -87,7 +87,6 @@ constexpr const char* kDefaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/
   }
 
   // execvp wants one pointer per argument(array of strings), ending with nullptr.
-  //
   std::vector<char*> argv;
   try {
     for (const auto& arg : cfg.command) {
@@ -95,6 +94,7 @@ constexpr const char* kDefaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/
     }
     argv.emplace_back(nullptr);
   } catch (const std::bad_alloc& e) {
+    fprintf(stderr, "cocoon: %s\n", e.what());
     _exit(kSetupFailed);
   }
 

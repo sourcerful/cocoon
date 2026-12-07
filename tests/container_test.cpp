@@ -135,8 +135,11 @@ TEST_P(RunContainer, CannotSeeHostFilesystem) {
   EXPECT_EQ(RunShell(std::string("[ ! -e ") + COCOON_ROOTFS_DIR + " ]"), 0);
 }
 
-// Without the final unmount, the host's root would still be reachable here.
-TEST_P(RunContainer, OldRootIsGone) { EXPECT_EQ(RunShell("[ ! -e /.old_root ]"), 0); }
+// pivot_root(".", ".") stacks the host's root on top of ours at "/". Without the unmount there
+// would be two mounts there.
+TEST_P(RunContainer, OldRootIsDetached) {
+  EXPECT_EQ(RunShell("[ \"$(awk '$5 == \"/\"' /proc/self/mountinfo | wc -l)\" = 1 ]"), 0);
+}
 
 // With the host's /proc, PID 1 would be the host's init.
 TEST_P(RunContainer, ProcBelongsToContainer) {

@@ -18,7 +18,9 @@ enum class ChildCreationMethod {
 /// Runs cfg.command in new PID, mount, UTS, IPC and network namespaces with cfg.hostname set,
 /// and waits for it to exit. Needs root.
 ///
-/// The command is looked up in PATH and still sees the host's filesystem (no pivot_root yet).
+/// The command runs jailed in cfg.rootfs (via pivot_root) with fresh /proc, /dev and /tmp. Its
+/// environment is PATH, HOME=/root and HOSTNAME, then cfg.env on top; nothing comes from the
+/// host. The command is looked up in that PATH.
 ///
 /// @return
 ///   - the command's exit code
