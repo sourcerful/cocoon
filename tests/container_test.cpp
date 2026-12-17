@@ -155,6 +155,14 @@ TEST_P(RunContainer, ProcBelongsToContainer) {
   EXPECT_EQ(RunShell("[ \"$(cat /proc/1/comm)\" = sh ]"), 0);
 }
 
+// The cgroup namespace is rooted at the container's own cgroup, so it sees itself at "/".
+// Without it this shows the host path, e.g. "0::/cocoon_4242".
+TEST_P(RunContainer, CgroupNamespaceHidesHostTree) {
+  cocoon::ContainerConfig cfg;
+  cfg.command = {"cat", "/proc/self/cgroup"};
+  EXPECT_EQ(RunCapturingStdout(cfg), "0::/\n");
+}
+
 TEST_P(RunContainer, DevHasOnlyOurDevices) {
   EXPECT_EQ(RunShell("[ \"$(ls /dev | tr '\\n' ' ')\" = "
                      "'fd full null random stderr stdin stdout tty urandom zero ' ]"),

@@ -3,6 +3,7 @@
 
 #include "cocoon/container.hpp"
 
+#include <fcntl.h>        // O_CLOEXEC
 #include <linux/sched.h>  // clone_args
 #include <sched.h>        // clone(), CLONE_*
 #include <sys/syscall.h>  // SYS_clone3
@@ -11,6 +12,7 @@
 
 #include <array>
 #include <cerrno>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -22,9 +24,12 @@
 #include <utility>
 #include <vector>
 
+#include "cocoon/cgroup.hpp"
 #include "cocoon/child_stack.hpp"
 #include "cocoon/error.hpp"
 #include "cocoon/rootfs.hpp"
+#include "cocoon/utils/fd.hpp"
+#include "cocoon/utils/scope_guard.hpp"
 
 namespace cocoon {
 
@@ -41,11 +46,36 @@ constexpr int kExecFailed = 127;
 /// The container's PATH, Docker's default. The host's PATH may not fit the rootfs.
 constexpr const char* kDefaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
-/// The child's work, shared by both creation paths: set the hostname, enter the rootfs, then
+/// The child's work, shared by both creation paths: wait to be put in the cgroup (clone path
+/// only), enter a cgroup namespace rooted at that cgroup, set the hostname, enter the rootfs, then
 /// become the command.
 /// Never returns and never throws: nobody in the child would catch it. Errors go to stderr and
 /// end the child with kSetupFailed or kExecFailed.
-[[noreturn]] void ChildMain(const ContainerConfig& cfg) noexcept {
+/// @param sync_read   the sync pipe's read end, or -1 when there is none (clone3 path)
+/// @param sync_write  its write end, or -1
+[[noreturn]] void ChildMain(const ContainerConfig& cfg, int sync_read = -1,
+                            int sync_write = -1) noexcept {
+  if (sync_read >= 0) {
+    // drop our copy of the write end, or read() never sees EOF if the parent dies
+    close(sync_write);
+
+    // one byte means "you're in the cgroup". EOF means the parent failed or died: don't run
+    // the command without its limits.
+    char proceed = 0;
+    if (read(sync_read, &proceed, 1) != 1) {
+      fprintf(stderr, "cocoon: parent failed before the container was set up\n");
+      _exit(kSetupFailed);
+    }
+    close(sync_read);
+  }
+
+  // we're in our cgroup now, so it becomes the namespace's root: /proc/self/cgroup shows "0::/"
+  // and the host's cgroup tree stays hidden
+  if (unshare(CLONE_NEWCGROUP) < 0) {
+    perror("unshare(CLONE_NEWCGROUP)");
+    _exit(kSetupFailed);
+  }
+
   if (sethostname(cfg.hostname.data(), cfg.hostname.size()) < 0) {
     perror("sethostname");
     _exit(kSetupFailed);
@@ -103,16 +133,34 @@ constexpr const char* kDefaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/
   _exit(kExecFailed);
 }
 
-/// clone() calls an int(void*), so this turns the void* back into the config.
-int CloneTrampoline(void* arg) noexcept { ChildMain(*static_cast<const ContainerConfig*>(arg)); }
+/// What clone() hands the child through its void*.
+struct ChildArgs {
+  const ContainerConfig* cfg;
+  int sync_read;
+  int sync_write;
+};
+
+/// clone() calls an int(void*), so this turns the void* back into the child's arguments.
+int CloneTrampoline(void* arg) noexcept {
+  const auto* args = static_cast<const ChildArgs*>(arg);
+  ChildMain(*args->cfg, args->sync_read, args->sync_write);
+}
 
 /// Starts the child with the raw clone3 syscall (glibc has no wrapper). It needs no stack:
-/// without CLONE_VM the child runs on its own copy of ours.
-/// @throws std::system_error if clone3 fails
-pid_t CreateWithClone3(const ContainerConfig& cfg) {
+/// without CLONE_VM the child runs on its own copy of ours. CLONE_INTO_CGROUP creates it
+/// inside @p cgroup, so it never runs without its limits.
+/// Flow:
+/// 1. Create clone_args struct (comes from linux/sched.h),
+///    sets it's flags - namespace flags + CLONE_INTO_CGROUP (only supported since kernel 5.7)
+/// 2. calls clone3 syscall, since clone3 doesn't have a libc wrapper.
+/// 3. child process calls ChildMain upon creation, being already created with a cgroup, skipping
+///    the pipe sync usage.
+/// @throws std::system_error if clone3 fails (EINVAL if the kernel lacks CLONE_INTO_CGROUP)
+pid_t CreateWithClone3(const ContainerConfig& cfg, const CgroupScope& cgroup) {
   clone_args args{};
-  args.flags = kNamespaceFlags;
+  args.flags = kNamespaceFlags | CLONE_INTO_CGROUP;
   args.exit_signal = SIGCHLD;  // so waitpid() sees it as a normal child
+  args.cgroup = static_cast<std::uint64_t>(cgroup.fd());
 
   long pid = syscall(SYS_clone3, &args, sizeof(args));
   if (pid < 0) {
@@ -126,15 +174,50 @@ pid_t CreateWithClone3(const ContainerConfig& cfg) {
 
 /// Starts the child with glibc's clone(), which needs a stack for the child.
 /// The stack is unmapped when this returns, but only in the parent: the child has its own copy.
-/// @throws std::system_error if clone fails
-pid_t CreateWithClone(const ContainerConfig& cfg) {
+/// The child waits on a sync pipe until the parent has moved it into @p cgroup.
+/// Flow:
+/// 1. Create the sync pipe between father and child using pipe2() syscall
+/// 2. Put the created fds into a RAII managed object, for safety.
+/// 3. Create child process stack since libc clone() requires it.
+/// 4. Create the child process using clone() in new namespaces and pass it configurations and
+/// pipe's fds.
+///    It works by using an own made "CloneTrampoline" function, since clone expects void*, and
+///    "ChildMain" is being used by both clone3 and clone.
+/// 5. Close read fd of the pipe, since it's for the child process, use ScopeGuard to protect and
+/// possible
+///    errors, if they rise, kill child process and wait.
+/// 6. Add child process to pre created cgroup, and alert the child it can proceed. disarm the scope
+/// guard.
+/// @throws std::system_error if clone, the pipe or the cgroup move fails; the child is killed
+///   and reaped then
+pid_t CreateWithClone(const ContainerConfig& cfg, const CgroupScope& cgroup) {
+  std::array<int, 2> fds{};
+  if (pipe2(fds.data(), O_CLOEXEC) < 0) {
+    cocoon::throw_system_error("pipe2");
+  }
+  UniqueFd sync_read(fds[0]);
+  UniqueFd sync_write(fds[1]);
+
   ChildStack stack(kChildStackSize);
-  // clone() takes a void*; the child only reads the config, so dropping const is safe
-  pid_t pid = clone(CloneTrampoline, stack.top(), kNamespaceFlags | SIGCHLD,
-                    const_cast<ContainerConfig*>(&cfg));
+  ChildArgs args{&cfg, sync_read.get(), sync_write.get()};
+  pid_t pid = clone(CloneTrampoline, stack.top(), kNamespaceFlags | SIGCHLD, &args);
   if (pid < 0) {
     cocoon::throw_system_error("clone");
   }
+  // if anything below throws, don't leave the child blocked on the pipe forever
+  ScopeGuard reap([&] {
+    kill(pid, SIGKILL);
+    waitpid(pid, nullptr, 0);
+  });
+
+  // close read end of pipe for father process
+  sync_read.reset();
+
+  cgroup.add_process(pid);
+  if (write(sync_write.get(), "x", 1) != 1) {
+    cocoon::throw_system_error("write sync pipe");
+  }
+  reap.disarm();
   return pid;
 }
 
@@ -155,22 +238,26 @@ int ExitCode(int status) {
 }  // namespace
 
 int run_container(const ContainerConfig& cfg, ChildCreationMethod method) {
+  // made before the child, removed after it's reaped (destroyed after waitpid below)
+  CgroupScope cgroup(cfg);
   pid_t pid = 0;
 
   if (method == ChildCreationMethod::kClone) {
-    pid = CreateWithClone(cfg);
+    pid = CreateWithClone(cfg, cgroup);
   } else {
     try {
-      pid = CreateWithClone3(cfg);
+      pid = CreateWithClone3(cfg, cgroup);
     } catch (const std::system_error& e) {
       // ENOSYS: kernel older than 5.3. EPERM: some seccomp filters block clone3.
+      // EINVAL: clone3 exists but CLONE_INTO_CGROUP doesn't (kernel 5.3 to 5.6).
       int err = e.code().value();
-      bool fall_back = method == ChildCreationMethod::kAuto && (err == ENOSYS || err == EPERM);
+      bool fall_back =
+          method == ChildCreationMethod::kAuto && (err == ENOSYS || err == EPERM || err == EINVAL);
       if (!fall_back) {
         throw;  // throw current catched exception
       }
       // retry clone with glibc clone() wrapper
-      pid = CreateWithClone(cfg);
+      pid = CreateWithClone(cfg, cgroup);
     }
   }
 

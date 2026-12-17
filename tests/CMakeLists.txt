@@ -14,6 +14,7 @@ add_executable(cocoon_tests
   cli_test.cpp
   child_stack_test.cpp
   container_test.cpp
+  cgroup_test.cpp
 )
 target_link_libraries(cocoon_tests PRIVATE cocoon_core GTest::gtest_main)
 # Alpine rootfs from scripts/setup_rootfs.sh, used by the container tests
