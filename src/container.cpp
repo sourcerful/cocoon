@@ -47,7 +47,8 @@ constexpr int kExecFailed = 127;
 constexpr const char* kDefaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// The child's work, shared by both creation paths: wait to be put in the cgroup (clone path
-/// only), set the hostname, enter the rootfs, then become the command.
+/// only), enter a cgroup namespace rooted at that cgroup, set the hostname, enter the rootfs, then
+/// become the command.
 /// Never returns and never throws: nobody in the child would catch it. Errors go to stderr and
 /// end the child with kSetupFailed or kExecFailed.
 /// @param sync_read   the sync pipe's read end, or -1 when there is none (clone3 path)
@@ -66,6 +67,13 @@ constexpr const char* kDefaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/
       _exit(kSetupFailed);
     }
     close(sync_read);
+  }
+
+  // we're in our cgroup now, so it becomes the namespace's root: /proc/self/cgroup shows "0::/"
+  // and the host's cgroup tree stays hidden
+  if (unshare(CLONE_NEWCGROUP) < 0) {
+    perror("unshare(CLONE_NEWCGROUP)");
+    _exit(kSetupFailed);
   }
 
   if (sethostname(cfg.hostname.data(), cfg.hostname.size()) < 0) {
