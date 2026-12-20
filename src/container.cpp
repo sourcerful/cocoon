@@ -249,10 +249,11 @@ int run_container(const ContainerConfig& cfg, ChildCreationMethod method) {
       pid = CreateWithClone3(cfg, cgroup);
     } catch (const std::system_error& e) {
       // ENOSYS: kernel older than 5.3. EPERM: some seccomp filters block clone3.
-      // EINVAL: clone3 exists but CLONE_INTO_CGROUP doesn't (kernel 5.3 to 5.6).
+      // E2BIG or EINVAL: clone3 exists but CLONE_INTO_CGROUP doesn't (kernel 5.3 to 5.6). Those
+      // kernels see a clone_args bigger than they know, with the cgroup field set, as E2BIG.
       int err = e.code().value();
-      bool fall_back =
-          method == ChildCreationMethod::kAuto && (err == ENOSYS || err == EPERM || err == EINVAL);
+      bool fall_back = method == ChildCreationMethod::kAuto &&
+                       (err == ENOSYS || err == EPERM || err == E2BIG || err == EINVAL);
       if (!fall_back) {
         throw;  // throw current catched exception
       }
