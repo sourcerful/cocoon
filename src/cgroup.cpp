@@ -4,10 +4,14 @@
 #include "cocoon/cgroup.hpp"
 
 #include <fcntl.h>
+#include <linux/magic.h>  // CGROUP2_SUPER_MAGIC
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <string>
+#include <system_error>
 
 #include "cocoon/error.hpp"
 #include "cocoon/utils/scope_guard.hpp"
@@ -27,10 +31,25 @@ void WriteFile(const std::filesystem::path& file, const std::string& value) {
   }
 }
 
+/// Throws unless @p dir is on a cgroup v2 filesystem. Limits only work there: on cgroup v1 the
+/// files cocoon writes don't exist.
+void RequireCgroup2(const std::filesystem::path& dir) {
+  struct statfs fs{};
+  if (statfs(dir.c_str(), &fs) < 0) {
+    cocoon::throw_system_error("statfs " + dir.string());
+  }
+  if (fs.f_type != CGROUP2_SUPER_MAGIC) {
+    throw std::system_error(ENOTSUP, std::system_category(),
+                            dir.string() + " is not cgroup v2, which cocoon requires");
+  }
+}
+
 }  // namespace
 
 CgroupScope::CgroupScope(const ContainerConfig& cfg, const std::filesystem::path& parent)
     : m_path(parent / ("cocoon_" + std::to_string(getpid()))) {
+  RequireCgroup2(parent);
+
   // a child's memory.max etc. only exist if the parent hands that controller down
   const std::filesystem::path subtree_control = parent / "cgroup.subtree_control";
   if (cfg.memory_max_bytes) {

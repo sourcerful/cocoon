@@ -21,7 +21,8 @@ class CgroupScope {
   /// Controllers the limits need are enabled in the parent's cgroup.subtree_control first.
   /// Needs root.
   /// @param parent  the cgroup to create it under; the default is the root of cgroup v2
-  /// @throws std::system_error if a step fails; nothing is left behind then
+  /// @throws std::system_error ENOTSUP if @p parent is not on cgroup v2 (cocoon needs it, even
+  ///   with no limits set), or another error if a step fails; nothing is left behind then
   explicit CgroupScope(const ContainerConfig& cfg,
                        const std::filesystem::path& parent = "/sys/fs/cgroup");
 

@@ -5,10 +5,12 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <system_error>
 
 namespace {
 
@@ -75,4 +77,14 @@ TEST_F(CgroupScopeTest, AddProcessMovesItIn) {
   kill(pid, SIGKILL);
   waitpid(pid, nullptr, 0);  // reap it, so the cgroup is empty and can be removed
   EXPECT_EQ(procs, std::to_string(pid) + "\n");
+}
+
+// Needs no root: the check runs before anything is created. /proc is never cgroup v2.
+TEST(CgroupScope, RefusesParentThatIsNotCgroup2) {
+  try {
+    cocoon::CgroupScope cgroup(cocoon::ContainerConfig{}, "/proc");
+    FAIL() << "expected std::system_error";
+  } catch (const std::system_error& e) {
+    EXPECT_EQ(e.code().value(), ENOTSUP);
+  }
 }
