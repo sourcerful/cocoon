@@ -38,7 +38,7 @@ namespace {
 /// New PID, mount, UTS (hostname), IPC and network namespaces for the child.
 constexpr std::uint64_t kNamespaceFlags =
     CLONE_NEWPID | CLONE_NEWNS | CLONE_NEWUTS | CLONE_NEWIPC | CLONE_NEWNET;
-constexpr std::size_t kChildStackSize = 1024 * 1024;
+constexpr std::size_t kChildStackSize = static_cast<std::size_t>(1024 * 1024);
 /// Exit code when the child fails before exec, like Docker's "the runtime itself failed".
 constexpr int kSetupFailed = 125;
 /// Exit code when exec fails, like a shell's "command not found".
